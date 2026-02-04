@@ -5,6 +5,7 @@ import time
 import json
 import csv
 import math
+import tempfile
 import numpy as np
 
 from pathlib import Path
@@ -148,6 +149,7 @@ def calib_results():
     return Response(json.dumps(data), status=200, mimetype='application/json')
 
 def batch_predict():
+    predict_csv_path = None
     try:
         data = request.get_json()
         iris_data = data["iris_tracking_data"]
@@ -159,13 +161,23 @@ def batch_predict():
 
         if not calib_id:
             return Response("Missing calib_id", status=400)
+        if screen_width is None or screen_height is None:
+            return Response("Missing screen_width or screen_height", status=400)
 
         base_path = Path().absolute() / "app/services/calib_validation/csv/data"
         calib_csv_path = base_path / f"{calib_id}_fixed_train_data.csv"
-        predict_csv_path = base_path / "temp_batch_predict.csv"
+        if not calib_csv_path.exists():
+            return Response("Calibration data not found", status=404)
 
         # CSV temporário
-        with open(predict_csv_path, "w", newline="") as csvfile:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            newline="",
+            suffix=".csv",
+            dir=base_path,
+            delete=False,
+        ) as csvfile:
+            predict_csv_path = Path(csvfile.name)
             writer = csv.DictWriter(csvfile, fieldnames=[
                 "left_iris_x", "left_iris_y", "right_iris_x", "right_iris_y"
             ])
@@ -194,3 +206,9 @@ def batch_predict():
         print("Erro batch_predict:", e)
         traceback.print_exc()
         return Response("Erro interno", status=500)
+    finally:
+        if predict_csv_path is not None:
+            try:
+                os.remove(predict_csv_path)
+            except OSError:
+                pass
